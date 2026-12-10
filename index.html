@@ -120,21 +120,43 @@
     if (location.protocol === 'file:') {
       document.getElementById('file-hint').style.display = 'flex';
     } else {
-      bootSequence();
 
-      // Сначала пытаемся восстановить сейв из VK-облака (привязка к аккаунту),
-      // затем стартуем Unity. Никогда не блокируем запуск дольше 9 секунд.
-      function bootSequence() {
-        var started = false;
-        function go() { if (!started) { started = true; startGame(); } }
-        try {
-          var p = (typeof window.vkCloudRestore === 'function') ? window.vkCloudRestore() : null;
-          if (p && p.then) p.then(go, go); else go();
-        } catch (e) { go(); }
-        setTimeout(go, 9000);
+    // GitHub Pages serves static files without Content-Encoding, and this Unity 6
+    // loader cannot decompress brotli/gzip on its own. So .gz build binaries are
+    // fetched and inflated here with the native DecompressionStream API, then
+    // handed to Unity as Blob URLs (wasm keeps its application/wasm MIME type,
+    // so streaming compilation still works in Chrome/Firefox).
+    async function inflateToBlobUrl(url, mime) {
+      var resp = await fetch(url);
+      if (!resp.ok) throw new Error('Failed to fetch ' + url + ': HTTP ' + resp.status);
+      if (typeof DecompressionStream !== 'function') {
+        throw new Error('This browser lacks DecompressionStream support; cannot play the game. Please update your browser.');
       }
+      var plain = new Response(resp.body.pipeThrough(new DecompressionStream('gzip')));
+      var buf = await plain.arrayBuffer();
+      return URL.createObjectURL(new Blob([buf], { type: mime }));
+    }
 
-      function startGame() {
+      // Сначала восстановление сейва из VK-облака (привязка прогресса к аккаунту),
+      // затем запуск Unity. Запуск никогда не блокируется дольше 9 секунд.
+      var __booted = false;
+      function __go() {
+        if (__booted) return;
+        __booted = true;
+        startGame().catch(function (e) {
+          var errorBox = document.getElementById('error');
+          document.getElementById('loading').classList.add('hidden');
+          errorBox.textContent = 'Failed to prepare game files:\n' + (e && e.stack ? e.stack : e);
+          errorBox.style.display = 'block';
+        });
+      }
+      try {
+        var __p = (typeof window.vkCloudRestore === 'function') ? window.vkCloudRestore() : null;
+        if (__p && __p.then) __p.then(__go, __go); else __go();
+      } catch (e) { __go(); }
+      setTimeout(__go, 9000);
+
+      async function startGame() {
         var container = document.getElementById('game-container');
         var canvas = document.getElementById('unity-canvas');
         var loading = document.getElementById('loading');
@@ -142,9 +164,9 @@
         var errorBox = document.getElementById('error');
 
         var config = {
-          dataUrl: 'Build/f499b9cab49fd1a4401ef1ad67202c08.data.br',
-          frameworkUrl: 'Build/7185093469e0e7c1480378eaddfd5934.framework.js.br',
-          codeUrl: 'Build/c6e260b955e0f7fa48bf528026ad0fb9.wasm.br',
+          dataUrl: await inflateToBlobUrl('Build/f499b9cab49fd1a4401ef1ad67202c08.data.gz', 'application/octet-stream'),
+          frameworkUrl: await inflateToBlobUrl('Build/7185093469e0e7c1480378eaddfd5934.framework.js.gz', 'text/javascript'),
+          codeUrl: await inflateToBlobUrl('Build/c6e260b955e0f7fa48bf528026ad0fb9.wasm.gz', 'application/wasm'),
           streamingAssetsUrl: 'StreamingAssets',
           companyName: 'Иванов Алексей',
           productName: 'Последний рубеж: Оборона',
