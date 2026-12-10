@@ -120,7 +120,19 @@
     if (location.protocol === 'file:') {
       document.getElementById('file-hint').style.display = 'flex';
     } else {
-      startGame();
+      bootSequence();
+
+      // Сначала пытаемся восстановить сейв из VK-облака (привязка к аккаунту),
+      // затем стартуем Unity. Никогда не блокируем запуск дольше 9 секунд.
+      function bootSequence() {
+        var started = false;
+        function go() { if (!started) { started = true; startGame(); } }
+        try {
+          var p = (typeof window.vkCloudRestore === 'function') ? window.vkCloudRestore() : null;
+          if (p && p.then) p.then(go, go); else go();
+        } catch (e) { go(); }
+        setTimeout(go, 9000);
+      }
 
       function startGame() {
         var container = document.getElementById('game-container');

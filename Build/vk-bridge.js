@@ -262,4 +262,123 @@
     window.pokiReady = true;
     flushReady();
   };
+
+  // ---- Cloud save: VK Storage <-> Unity IDBFS (IndexedDB "/idbfs") -------------
+  // Прогресс привязывается к аккаунту ВК: сейв выгружается в VKWebAppStorage
+  // и восстанавливается на любом устройстве до старта Unity.
+  var SAVE_KEY = "cw3save_v1";
+  var IDB_NAME = "/idbfs";
+  var SAVE_POLL_MS = 5000;
+  var lastSaveSig = "";
+
+  function b64encode(u8) {
+    var s = "";
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function b64decode(b64) {
+    var s = atob(b64);
+    var u = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+
+  function openIdbfs() {
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open(IDB_NAME, 21);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains("FILE_DATA")) {
+          var st = db.createObjectStore("FILE_DATA");
+          st.createIndex("timestamp", "timestamp");
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function readSaveFiles() {
+    return openIdbfs().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var store = db.transaction("FILE_DATA").objectStore("FILE_DATA");
+        var out = [];
+        var cursorReq = store.openCursor();
+        cursorReq.onsuccess = function (ev) {
+          var cur = ev.target.result;
+          if (cur) {
+            var v = cur.value;
+            if (v && v.contents && (v.contents.byteLength || 0) > 0) {
+              out.push({ k: cur.key, mode: v.mode, contents: b64encode(new Uint8Array(v.contents)) });
+            }
+            cur.continue();
+          } else {
+            db.close();
+            resolve(out);
+          }
+        };
+        cursorReq.onerror = function () { db.close(); reject(cursorReq.error); };
+      });
+    });
+  }
+
+  function writeSaveFiles(files) {
+    return openIdbfs().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("FILE_DATA", "readwrite");
+        var store = tx.objectStore("FILE_DATA");
+        files.forEach(function (f) {
+          store.put({ timestamp: new Date(), mode: f.mode || 33206, contents: b64decode(f.contents) }, f.k);
+        });
+        tx.oncomplete = function () { db.close(); resolve(true); };
+        tx.onerror = function () { db.close(); reject(tx.error); };
+      });
+    });
+  }
+
+  function saveSig(files) {
+    var h = 0, s = "";
+    files.forEach(function (f) { s += f.k[0] + ":" + f.contents.length + ";"; });
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h + ":" + files.length;
+  }
+
+  function uploadSave(files) {
+    var payload = JSON.stringify({ t: Date.now(), files: files });
+    vkCall("VKWebAppStorageSet", { key: SAVE_KEY, value: payload }, 8000).catch(function () {});
+  }
+
+  function pollSave() {
+    if (!vk()) return;
+    readSaveFiles().then(function (files) {
+      if (!files.length) return;
+      var sig = saveSig(files);
+      if (sig !== lastSaveSig) {
+        lastSaveSig = sig;
+        uploadSave(files);
+      }
+    }).catch(function () {});
+  }
+
+  // Вызывается из index.html ДО createUnityInstance. true = сейв восстановлен.
+  window.vkCloudRestore = function () {
+    if (!vk()) return Promise.resolve(false);
+    return vkCall("VKWebAppStorageGet", { keys: [SAVE_KEY] }, 8000).then(function (data) {
+      var entry = null;
+      if (data && data.keys) {
+        for (var i = 0; i < data.keys.length; i++) {
+          if (data.keys[i].key === SAVE_KEY) entry = data.keys[i];
+        }
+      }
+      if (!entry || !entry.value) return false;
+      var parsed = JSON.parse(entry.value);
+      if (!parsed || !parsed.files || !parsed.files.length) return false;
+      return writeSaveFiles(parsed.files).then(function () { return true; });
+    }).catch(function () { return false; });
+  };
+
+  // После готовности игры — следим за сейвом и выгружаем изменения.
+  var saveTimer = setInterval(function () {
+    if (BRIDGE_STATE.ready) pollSave();
+  }, SAVE_POLL_MS);
 })();
