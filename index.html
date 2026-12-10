@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Последний рубеж: Оборона</title>
+  <meta name="description" content="Последний рубеж: Оборона — локальная версия игры про защиту от волн врагов.">
+  <!-- VK Games bridge: replaces the offline Poki SDK stub, ads via VK native ads. -->
+  <script src="Build/vk-bridge-browser.min.js"></script>
+  <script src="Build/vk-bridge.js"></script>
+  <script src="Build/3beea93f59cb0e20ac006f7c8cd03859.loader.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #231F20;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #game-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    #unity-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+      background: #231F20;
+    }
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #e8e2d8;
+      background: #231F20;
+      z-index: 2;
+      transition: opacity .35s ease;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+    #loading-title {
+      font-size: 15px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      opacity: .75;
+    }
+    #loading-bar {
+      width: min(320px, 60vw);
+      height: 8px;
+      border-radius: 99px;
+      overflow: hidden;
+      background: #3a3330;
+      box-shadow: inset 0 0 0 1px #4d443f;
+    }
+    #loading-fill {
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, #f3b23c, #c94b2b);
+      transition: width .2s ease;
+    }
+    #error {
+      position: absolute;
+      inset: 24px;
+      margin: 0;
+      color: #ffd9d9;
+      font: 13px/1.5 ui-monospace, Consolas, monospace;
+      white-space: pre-wrap;
+      overflow: auto;
+      display: none;
+      z-index: 3;
+    }
+    #file-hint {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      text-align: center;
+      color: #e8e2d8;
+      background: #231F20;
+      z-index: 4;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    #file-hint code {
+      background: #3a3330;
+      border-radius: 6px;
+      padding: 2px 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading">
+      <div id="loading-title">Загрузка игры</div>
+      <div id="loading-bar"><div id="loading-fill"></div></div>
+    </div>
+    <pre id="error"></pre>
+    <div id="file-hint">
+      <div>
+        Игра не запускается из файла.<br>
+        Откройте папку проекта в терминале и выполните <code>npm start</code>,<br>
+        затем перейдите на <code>http://localhost:8080/</code>.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Unity WebGL needs an HTTP server (file:// blocks WebAssembly and module loads).
+    if (location.protocol === 'file:') {
+      document.getElementById('file-hint').style.display = 'flex';
+    } else {
+      startGame();
+
+      function startGame() {
+        var container = document.getElementById('game-container');
+        var canvas = document.getElementById('unity-canvas');
+        var loading = document.getElementById('loading');
+        var fill = document.getElementById('loading-fill');
+        var errorBox = document.getElementById('error');
+
+        var config = {
+          dataUrl: 'Build/f499b9cab49fd1a4401ef1ad67202c08.data.br',
+          frameworkUrl: 'Build/7185093469e0e7c1480378eaddfd5934.framework.js.br',
+          codeUrl: 'Build/c6e260b955e0f7fa48bf528026ad0fb9.wasm.br',
+          streamingAssetsUrl: 'StreamingAssets',
+          companyName: 'Иванов Алексей',
+          productName: 'Последний рубеж: Оборона',
+          productVersion: '1.0.9',
+          showBanner: function (message, type) {
+            if (type === 'error') {
+              errorBox.textContent = message;
+              errorBox.style.display = 'block';
+            }
+          },
+        };
+
+        createUnityInstance(canvas, config, function (progress) {
+          fill.style.width = Math.round(progress * 100) + '%';
+        }).then(function (instance) {
+          // The Poki container exposes the instance as window.unityGame; the offline
+          // bridge uses it to report "ready" back to the game.
+          window.unityGame = instance;
+          loading.classList.add('hidden');
+          if (typeof window.pokiBoot === 'function') window.pokiBoot();
+
+          // Keep the canvas responsive on window resize.
+          window.addEventListener('resize', function () {
+            if (instance.SetFullscreen) {
+              // Unity handles resize itself; this hook only keeps focus sane.
+            }
+            canvas.focus();
+          });
+          canvas.focus();
+        }).catch(function (message) {
+          console.error(message);
+          loading.classList.add('hidden');
+          errorBox.textContent = 'Не удалось запустить Unity:\n\n' + (message && message.stack ? message.stack : message);
+          errorBox.style.display = 'block';
+        });
+      }
+    }
+  </script>
+</body>
+</html>

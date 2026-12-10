@@ -1,0 +1,13 @@
+{
+  "name": "chaotic-war-3-offline",
+  "version": "1.0.9",
+  "private": true,
+  "description": "Chaotic War 3 (Zombie Defense) — локальная офлайн-копия Unity WebGL-сборки без рекламы и аналитики",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "mirror": "node tools/mirror.mjs",
+    "rip:export": "node tools/ripper-director-export.mjs",
+    "rip:classify": "node tools/ripper-classify.mjs"
+  }
+}
