@@ -185,72 +185,33 @@
   window.Poki = proxy;
   window.POKI = proxy;
 
-  // ---- Audio suspend/resume on minimize ----------------------------------------
-  // Collect every AudioContext created on the page by wrapping the constructor
-  // BEFORE Unity boots (this script loads first in index.html).
-  var audioContexts = [];
-  function wrapAudioContext(Ctor) {
-    if (!Ctor || Ctor.__vkWrapped) return Ctor;
-    function WrappedAudioContext() {
-      var args = Array.prototype.slice.call(arguments);
-      var ctx;
-      try {
-        ctx = new (Function.prototype.bind.apply(Ctor, [null].concat(args)))();
-      } catch (e) {
-        ctx = new Ctor();
-      }
-      audioContexts.push(ctx);
-      return ctx;
-    }
-    WrappedAudioContext.__vkWrapped = true;
-    WrappedAudioContext.prototype = Ctor.prototype;
-    Object.getOwnPropertyNames(Ctor).forEach(function (name) {
-      if (["length", "name", "prototype"].indexOf(name) === -1) {
-        try { WrappedAudioContext[name] = Ctor[name]; } catch (e) {}
-      }
-    });
-    return WrappedAudioContext;
+  // ---- Audio mute on minimize (SAFE: через SoundManager игры) ------------------
+  // ВАЖНО: нельзя делать AudioContext.suspend() — в framework.js Unity 6000.0.42f1
+  // баг: onstatechange вызывает WEBAudio.audioInstances.forEach, а это объект {},
+  // не массив → краш «forEach is not a function». Поэтому глушим через игру.
+  function muteGame() {
+    if (!window.unityGame || !BRIDGE_STATE.target) return;
+    try { window.unityGame.SendMessage("SoundManager", "PauseMusic"); } catch (e) {}
+    try { window.unityGame.SendMessage("SoundManager", "StopAllSFX"); } catch (e) {}
+    try { window.unityGame.SendMessage("SoundManager", "StopAllBattleSFXs"); } catch (e) {}
   }
-  if (typeof window.AudioContext === "function") {
-    window.AudioContext = wrapAudioContext(window.AudioContext);
-  }
-  if (typeof window.webkitAudioContext === "function") {
-    window.webkitAudioContext = wrapAudioContext(window.webkitAudioContext);
-  }
-
-  // Also grab the Unity WebAudio context if one already exists.
-  function collectUnityAudio() {
-    var game = window.unityGame;
-    if (game && game.Module && game.Module.WebAudioContext && !audioContexts.length) {
-      audioContexts.push(game.Module.WebAudioContext);
-    }
-  }
-
-  function suspendAudio() {
-    collectUnityAudio();
-    audioContexts.forEach(function (ctx) {
-      try { if (ctx && ctx.suspend) ctx.suspend(); } catch (e) {}
-    });
-  }
-
-  function resumeAudio() {
-    audioContexts.forEach(function (ctx) {
-      try { if (ctx && ctx.resume) ctx.resume(); } catch (e) {}
-    });
+  function unmuteGame() {
+    if (!window.unityGame || !BRIDGE_STATE.target) return;
+    try { window.unityGame.SendMessage("SoundManager", "ResumeMusic"); } catch (e) {}
   }
 
   var b = vk();
   if (b && typeof b.subscribe === "function") {
     b.subscribe(function (e) {
       var type = e && e.detail && e.detail.type;
-      if (type === "VKWebAppViewHide") suspendAudio();
-      if (type === "VKWebAppViewRestore") resumeAudio();
+      if (type === "VKWebAppViewHide") muteGame();
+      if (type === "VKWebAppViewRestore") unmuteGame();
     });
   }
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) suspendAudio();
-    else resumeAudio();
+    if (document.hidden) muteGame();
+    else unmuteGame();
   });
 
   // ---- Unity banner / boot hooks -----------------------------------------------
